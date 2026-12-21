@@ -1,0 +1,38 @@
+[package]
+name = "nsh-workspace"
+description = "Dock and float live panels in a single Native Shell surface."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+categories.workspace = true
+keywords.workspace = true
+readme = "README.md"
+
+[features]
+default = ["nsh"]
+nsh = ["nsh-dock/nsh", "nsh-float/nsh", "dep:nsh-core", "dep:nsh-base"]
+serde = ["nsh-layout/serde"]
+
+[dependencies]
+nsh-panel.workspace = true
+nsh-layout.workspace = true
+nsh-dock.workspace = true
+nsh-float.workspace = true
+thiserror.workspace = true
+nsh-base = { workspace = true, optional = true }
+nsh-core = { workspace = true, optional = true }
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+nsh-engine.workspace = true
+nsh-testing.workspace = true
+
+[package.metadata.docs.rs]
+all-features = true
+
+[lints]
+workspace = true

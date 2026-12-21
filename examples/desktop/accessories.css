@@ -1,0 +1,205 @@
+/* Inner panes only. The host supplies its global reset and shared XP tokens. */
+.xp-notes,
+.xp-calc {
+  --accessory-face: var(--face, #ece9d8);
+  --accessory-ink: var(--ink, #000);
+  --accessory-paper: var(--paper, #fff);
+  --accessory-line: var(--hairline, #aca899);
+  --accessory-blue: var(--selection, #316ac5);
+  --accessory-red: #a00000;
+  --accessory-digit: #0000a0;
+  --accessory-shadow: #716f64;
+  --accessory-key: #f5f4ea;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--accessory-face);
+  color: var(--accessory-ink);
+  font-family: var(--font, Tahoma, "Microsoft YaHei", "PingFang SC", sans-serif);
+  font-size: 12px;
+  line-height: 1.4;
+  color-scheme: light;
+}
+
+.xp-notes .accessory-menubar,
+.xp-calc .accessory-menubar {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  min-height: 23px;
+  padding: 1px 2px;
+  border-bottom: 1px solid var(--accessory-line);
+  user-select: none;
+}
+
+.xp-notes .accessory-menu,
+.xp-calc .accessory-menu {
+  flex: 0 0 auto;
+  padding: 2px 5px;
+  border: 1px solid transparent;
+  color: var(--accessory-ink);
+  font: inherit;
+  white-space: nowrap;
+  cursor: default;
+}
+
+.xp-notes .accessory-menu:active,
+.xp-calc .accessory-menu:active {
+  background: var(--accessory-blue);
+  color: var(--accessory-paper);
+  border-color: var(--accessory-blue);
+}
+
+.xp-notes button:focus-visible,
+.xp-calc button:focus-visible {
+  outline: 1px dotted var(--accessory-ink);
+  outline-offset: -4px;
+}
+
+.xp-notes .notes-editor {
+  display: block;
+  flex: 1 1 0;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: 9px 12px;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  resize: none;
+  overflow: auto;
+  background: var(--accessory-paper);
+  color: var(--accessory-ink);
+  caret-color: var(--accessory-ink);
+  font-family: var(--mono, "Lucida Console", "Microsoft YaHei", "PingFang SC", monospace);
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.65;
+  white-space: pre;
+  tab-size: 4;
+}
+
+.xp-notes .notes-editor.is-wrapped {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.xp-notes .notes-editor:focus-visible {
+  outline: 1px solid var(--accessory-blue);
+  outline-offset: -1px;
+}
+
+.xp-notes .notes-editor::selection,
+.xp-calc .calc-display::selection {
+  background: var(--accessory-blue);
+  color: var(--accessory-paper);
+}
+
+.xp-notes .notes-status {
+  flex: 0 0 auto;
+  min-height: 21px;
+  padding: 2px 12px;
+  border-top: 1px solid var(--accessory-line);
+  box-shadow: inset 0 1px var(--accessory-paper);
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.xp-notes .notes-status[hidden] { display: none; }
+
+.xp-calc .calc-body {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  padding: 10px;
+  gap: 10px;
+  overflow: auto;
+}
+
+.xp-calc .calc-display {
+  flex: 0 0 auto;
+  width: 100%;
+  height: 34px;
+  min-width: 0;
+  padding: 3px 7px;
+  border: 1px solid var(--accessory-line);
+  border-top-color: var(--accessory-shadow);
+  border-left-color: var(--accessory-shadow);
+  border-radius: 0;
+  box-shadow: inset 1px 1px 0 var(--accessory-face), 1px 1px 0 var(--accessory-paper);
+  background: var(--accessory-paper);
+  color: var(--accessory-ink);
+  font-family: var(--mono, "Lucida Console", "Microsoft YaHei", "PingFang SC", monospace);
+  font-size: 19px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.xp-calc .calc-display:focus-visible,
+.xp-calc:focus-visible {
+  outline: 1px dotted var(--accessory-blue);
+  outline-offset: -3px;
+}
+
+.xp-calc .calc-clear-row {
+  display: grid;
+  flex: 0 0 auto;
+  grid-template-columns: 34px minmax(0, 1.4fr) repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  min-height: 30px;
+}
+
+.xp-calc .calc-memory {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--accessory-line);
+  box-shadow: inset 1px 1px 0 var(--accessory-shadow), inset -1px -1px 0 var(--accessory-paper);
+  font-size: 13px;
+}
+
+.xp-calc .calc-keys {
+  display: grid;
+  flex: 1 0 140px;
+  grid-template-columns: 34px repeat(5, minmax(0, 1fr));
+  grid-template-rows: repeat(4, minmax(30px, 1fr));
+  gap: 6px;
+}
+
+.xp-calc .calc-button {
+  min-width: 0;
+  padding: 3px 1px;
+  border: 1px solid var(--accessory-shadow);
+  border-radius: 3px;
+  background: linear-gradient(var(--accessory-paper), var(--accessory-key) 45%, var(--accessory-face));
+  box-shadow: inset 1px 1px 0 var(--accessory-paper), inset -1px -1px 0 var(--accessory-line);
+  font: inherit;
+  font-size: 13px;
+  text-align: center;
+  cursor: default;
+  user-select: none;
+}
+
+.xp-calc .calc-clear,
+.xp-calc .calc-memory-key { color: var(--accessory-red); }
+.xp-calc .calc-digit,
+.xp-calc .calc-operation { color: var(--accessory-digit); }
+
+.xp-calc .calc-button:active {
+  background: var(--accessory-face);
+  box-shadow: inset 1px 1px 0 var(--accessory-shadow), inset -1px -1px 0 var(--accessory-paper);
+}
+
+@media (hover: hover) {
+  .xp-notes .accessory-menu:hover,
+  .xp-calc .accessory-menu:hover {
+    border-color: var(--accessory-blue);
+    background: var(--accessory-paper);
+  }
+  .xp-calc .calc-button:hover { border-color: var(--accessory-blue); }
+}

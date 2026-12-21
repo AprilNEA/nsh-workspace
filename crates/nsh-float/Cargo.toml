@@ -1,0 +1,25 @@
+[package]
+name = "nsh-float"
+description = "In-surface floating window geometry and controls for Native Shell."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+categories.workspace = true
+keywords.workspace = true
+readme = "README.md"
+
+[features]
+default = ["nsh"]
+nsh = ["dep:nsh-core"]
+
+[dependencies]
+nsh-layout.workspace = true
+nsh-core = { workspace = true, optional = true }
+
+[package.metadata.docs.rs]
+all-features = true
+
+[lints]
+workspace = true

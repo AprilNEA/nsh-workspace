@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>我的桌面 · NSH Workspace</title>
+<link rel="icon" href="@@ICON@@">
+<style>@@STYLE@@</style>
+</head>
+<body>
+<main id="desktop" aria-label="我的桌面">
+  <nav id="shortcuts" aria-label="桌面快捷方式"></nav>
+  <div id="preview" aria-hidden="true"><span></span></div>
+</main>
+<footer class="bar" aria-label="任务栏">
+  <button id="start" aria-label="开始" aria-haspopup="true" aria-expanded="false"><i class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></i>开始</button>
+  <button id="show" title="显示桌面 / 还原窗口" aria-label="显示桌面"></button>
+  <nav id="tasks" aria-label="已打开的窗口"></nav>
+  <aside class="tray">
+    <button id="arrange" title="排列窗口" aria-label="排列窗口"></button>
+    <button id="clock" aria-label="日期和时间"></button>
+  </aside>
+</footer>
+<section id="popup" hidden></section>
+<output id="notice" role="status" aria-live="polite" hidden></output>
+<p id="error">请在支持 WebAssembly 和 JavaScript 的浏览器中打开此文件。</p>
+<script>@@WASM_GLUE@@</script>
+<script>
+'use strict';
+(() => {
+  const resources = @@ASSETS@@;
+  const binary = Uint8Array.from(atob('@@WASM@@'), c => c.charCodeAt(0));
+  @@SCRIPT@@
+})();
+</script>
+</body>
+</html>

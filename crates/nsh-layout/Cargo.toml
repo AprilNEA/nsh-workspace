@@ -1,0 +1,28 @@
+[package]
+name = "nsh-layout"
+description = "Portable panel placement, focus order and versioned layout snapshots."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+categories.workspace = true
+keywords.workspace = true
+readme = "README.md"
+
+[features]
+serde = ["dep:serde", "nsh-panel/serde"]
+
+[dependencies]
+nsh-panel.workspace = true
+thiserror.workspace = true
+serde = { workspace = true, optional = true }
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[package.metadata.docs.rs]
+all-features = true
+
+[lints]
+workspace = true
