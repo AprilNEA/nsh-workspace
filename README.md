@@ -47,6 +47,12 @@ cargo test --workspace --all-features
 cargo check --workspace --all-features --target wasm32-unknown-unknown
 ```
 
+## Releases
+
+The five crates share one stable version. Update `workspace.package.version` and the four local dependency versions in `Cargo.toml`, refresh both `Cargo.lock` files (root and `examples/desktop/engine`), and commit to `master`.
+
+Run [Release](https://github.com/AprilNEA/nsh-workspace/actions/workflows/release.yml) manually for a dry run. To publish, push a new `vX.Y.Z` tag matching that commit's version. After CI and a dry run pass, the `crates-io` environment uses [Trusted Publishing](https://crates.io/docs/trusted-publishing) to publish in dependency order. If interrupted, re-run the original tag workflow to resume without re-uploading published versions.
+
 ## License
 
 Licensed under either [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option.

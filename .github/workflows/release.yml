@@ -1,0 +1,99 @@
+name: Release
+run-name: ${{ github.event_name == 'workflow_dispatch' && 'Dry run' || 'Release' }} · ${{ github.ref_name }}
+
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch: # Always a dry run, even on a tag.
+
+permissions:
+  contents: read
+
+concurrency:
+  group: crates-io-${{ github.event_name }}
+  cancel-in-progress: false
+
+env:
+  RUSTUP_TOOLCHAIN: stable
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  preflight:
+    if: >-
+      github.repository == 'AprilNEA/nsh-workspace' &&
+      (github.event_name == 'workflow_dispatch' || github.event.created)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    outputs:
+      pending: ${{ steps.plan.outputs.pending }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal
+      - name: Check versions, source and registry state
+        id: plan
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            pending=$(python3 scripts/release_plan.py "$GITHUB_REF_NAME")
+          else
+            pending=$(python3 scripts/release_plan.py)
+          fi
+          echo "pending=$pending" >> "$GITHUB_OUTPUT"
+          echo "Unpublished crates: $pending" >> "$GITHUB_STEP_SUMMARY"
+      - name: Verify packages without uploading
+        env:
+          PENDING: ${{ steps.plan.outputs.pending }}
+        run: |
+          if [[ "$PENDING" == '[]' ]]; then
+            # An already published version is still useful for rehearsals.
+            args=(--workspace)
+          else
+            mapfile -t args < <(jq -r '.[] | "-p", .' <<< "$PENDING")
+          fi
+          (( ${#args[@]} > 0 ))
+          cargo publish --registry crates-io --locked --dry-run "${args[@]}"
+
+  publish:
+    needs: [ci, preflight]
+    if: >-
+      github.repository == 'AprilNEA/nsh-workspace' && github.event_name == 'push' &&
+      github.ref_type == 'tag' && github.event.created &&
+      needs.preflight.outputs.pending != '' && needs.preflight.outputs.pending != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: crates-io
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal
+      # Re-running only the failed job must not reuse a stale preflight plan.
+      - name: Refresh the list of unpublished crates
+        id: refresh
+        run: |
+          pending=$(python3 scripts/release_plan.py "$GITHUB_REF_NAME")
+          echo "pending=$pending" >> "$GITHUB_OUTPUT"
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+        if: steps.refresh.outputs.pending != '[]'
+        id: auth
+      # Preflight built these crates at the same SHA. Do not run dependency
+      # build scripts with a registry token or OIDC permissions.
+      - name: Publish remaining crates in dependency order
+        if: steps.refresh.outputs.pending != '[]'
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+          PENDING: ${{ steps.refresh.outputs.pending }}
+        run: |
+          mapfile -t args < <(jq -r '.[] | "-p", .' <<< "$PENDING")
+          (( ${#args[@]} > 0 ))
+          cargo publish --registry crates-io --locked --no-verify "${args[@]}"
