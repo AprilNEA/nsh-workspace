@@ -1,11 +1,15 @@
 # nsh-workspace
 
+[![CI](https://github.com/AprilNEA/nsh-workspace/actions/workflows/ci.yml/badge.svg)](https://github.com/AprilNEA/nsh-workspace/actions/workflows/ci.yml)
+[![crates.io](https://img.shields.io/crates/v/nsh-workspace.svg)](https://crates.io/crates/nsh-workspace)
+[![docs.rs](https://docs.rs/nsh-workspace/badge.svg)](https://docs.rs/nsh-workspace/)
+
 Dock, float and minimize panels inside one [Native Shell](https://nsh.dev/) surface. Moving a panel changes its placement, not the session that holds its draft or selection.
 
-Use [nsh-workspace](crates/nsh-workspace) for both modes, or pick only the crate you need. The packages are not published yet. From an application next to this checkout:
+Use [nsh-workspace](crates/nsh-workspace) for both modes, or pick only the crate you need. Requires Rust 1.97 or later.
 
 ```sh
-cargo add --path ../nsh-workspace/crates/nsh-workspace
+cargo add nsh-workspace
 ```
 
 | Crate | Responsibility |

@@ -6,6 +6,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+documentation = "https://docs.rs/nsh-float/"
 categories.workspace = true
 keywords.workspace = true
 readme = "README.md"
