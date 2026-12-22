@@ -6,15 +6,21 @@
 
 Build a dockable workspace in Rust. Split a tab group, detach an editor, maximize it, or undo a layout change without copying its session or losing a draft. One model drives [Native Shell](https://nsh.dev/), a custom renderer, or a browser tab.
 
+[API reference](https://docs.rs/nsh-workspace/latest/nsh_workspace/) · [Latest release](https://github.com/AprilNEA/nsh-workspace/releases/latest) · [Changelog](CHANGELOG.md) · [Offline desktop](examples/desktop) · [Web integration](web)
+
+```sh
+cargo add nsh-workspace
+```
+
 Use [nsh-workspace](crates/nsh-workspace) for the integrated API or depend on individual crates. Requires Rust 1.97 or later. The default `nsh` adapters are unstyled. Disable default features for pure Rust; enable `serde` for layout persistence.
 
-| Crate | Responsibility |
-| --- | --- |
-| [nsh-panel](crates/nsh-panel) | Stable keys, live sessions and operation policies |
-| [nsh-layout](crates/nsh-layout) | Split trees, activation, window state and validated snapshots |
-| [nsh-dock](crates/nsh-dock) | Group selection, tab overflow and native `DockArea` edits |
-| [nsh-float](crates/nsh-float) | Drag, eight-way resize, snap previews and window arrangement |
-| [nsh-workspace](crates/nsh-workspace) | Policy enforcement, keyboard navigation, presets, recovery and undo |
+| Crate | Responsibility | Links |
+| --- | --- | --- |
+| [nsh-panel](crates/nsh-panel) | Stable keys, live sessions and operation policies | [docs.rs](https://docs.rs/nsh-panel/latest/nsh_panel/) · [crates.io](https://crates.io/crates/nsh-panel) |
+| [nsh-layout](crates/nsh-layout) | Split trees, activation, window state and validated snapshots | [docs.rs](https://docs.rs/nsh-layout/latest/nsh_layout/) · [crates.io](https://crates.io/crates/nsh-layout) |
+| [nsh-dock](crates/nsh-dock) | Group selection, tab overflow and native `DockArea` edits | [docs.rs](https://docs.rs/nsh-dock/latest/nsh_dock/) · [crates.io](https://crates.io/crates/nsh-dock) |
+| [nsh-float](crates/nsh-float) | Drag, eight-way resize, snap previews and window arrangement | [docs.rs](https://docs.rs/nsh-float/latest/nsh_float/) · [crates.io](https://crates.io/crates/nsh-float) |
+| [nsh-workspace](crates/nsh-workspace) | Policy enforcement, keyboard navigation, presets, recovery and undo | [docs.rs](https://docs.rs/nsh-workspace/latest/nsh_workspace/) · [crates.io](https://crates.io/crates/nsh-workspace) |
 
 ## Try it from this checkout
 
@@ -45,7 +51,11 @@ cargo check --workspace --all-features --target wasm32-unknown-unknown
 
 ## Releases
 
-The five crates share one version. Update `workspace.package.version` and the four local dependency versions in `Cargo.toml`, refresh both `Cargo.lock` files (root and `examples/desktop/engine`), and commit to `master`.
+The five crates share one version. See the [changelog](CHANGELOG.md) for migration notes or browse [GitHub Releases](https://github.com/AprilNEA/nsh-workspace/releases).
+
+### Publishing (maintainers)
+
+Update the changelog, `workspace.package.version` and the four local dependency versions in `Cargo.toml`. Refresh both `Cargo.lock` files (root and `examples/desktop/engine`) and commit to `master`.
 
 Run [Release](https://github.com/AprilNEA/nsh-workspace/actions/workflows/release.yml) manually for a dry run. To publish, push a new `vX.Y.Z` tag matching that commit's version. After CI and a dry run pass, the `crates-io` environment uses [Trusted Publishing](https://crates.io/docs/trusted-publishing) to publish in dependency order. If interrupted, re-run the original tag workflow to resume without re-uploading published versions.
 
