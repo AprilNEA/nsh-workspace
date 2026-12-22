@@ -9,7 +9,15 @@ use nsh_core::prelude::*;
 /// builder. The app decides which native edits to accept. Never interpret
 /// `on_panel_remove` as a command to close a session: floating also unmounts it.
 pub fn dock_area<T: 'static>(workspace: ReadSignal<Workspace<T>>) -> DockAreaElement {
-    let layout = computed(move || workspace.with(|w| dock::dock_area_layout(w.layout())));
+    let layout = computed(move || {
+        workspace.with(|w| {
+            if w.layout().maximized().is_some() {
+                dock::dock_area_layout(&crate::Layout::new())
+            } else {
+                dock::dock_area_layout(w.layout())
+            }
+        })
+    });
     nsh_base::dock_area().layout(move || layout.get())
 }
 
@@ -27,6 +35,9 @@ pub fn floating_panels<T: 'static, E: IntoElement + 'static>(
     each(
         move || {
             workspace.with(|w| {
+                if w.layout().maximized().is_some() {
+                    return Vec::new();
+                }
                 w.windows()
                     .map(|(key, rect)| (key.clone(), rect))
                     .collect::<Vec<_>>()
@@ -40,17 +51,41 @@ pub fn floating_panels<T: 'static, E: IntoElement + 'static>(
     )
 }
 
+/// Displays the active maximized panel in a single, full-surface host. Mount
+/// after [`floating_panels`] in the same positioned parent when supporting zoom.
+/// Both other hosts suspend rendering until zoom ends or focus switches away.
+pub fn maximized_panel<T: 'static, E: IntoElement + 'static>(
+    workspace: ReadSignal<Workspace<T>>,
+    render: impl Fn(&PanelId) -> E + 'static,
+) -> AnyElement {
+    each(
+        move || {
+            workspace.with(|w| {
+                w.layout()
+                    .maximized()
+                    .cloned()
+                    .into_iter()
+                    .collect::<Vec<_>>()
+            })
+        },
+        PanelId::clone,
+        move |entry, _| {
+            let id = entry.get_untracked();
+            view().absolute().inset_0().child(render(&id))
+        },
+    )
+}
+
 impl<T> Workspace<T> {
-    /// Accepts a controlled DockArea selection, tab reorder or move between regions.
+    /// Accepts a controlled DockArea edit, including nested splits and region sizes.
     /// The application can call this inside `on_layout_change`.
     ///
     /// # Errors
-    /// Rejects changes outside the portable layout model, such as a nested split
-    /// or an edit with stale panel IDs. Leaves live sessions and layout untouched.
+    /// Rejects malformed trees, stale IDs and policy violations atomically.
     pub fn apply_dock_area_layout(
         &mut self,
         next: &nsh_base::dock::DockAreaLayout,
     ) -> Result<(), dock::DockAreaChangeError> {
-        dock::apply_dock_area_layout(&mut self.layout, next)
+        self.edit(|layout| dock::apply_dock_area_layout(layout, next))
     }
 }

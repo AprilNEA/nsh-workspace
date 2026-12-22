@@ -4,38 +4,34 @@
 [![crates.io](https://img.shields.io/crates/v/nsh-workspace.svg)](https://crates.io/crates/nsh-workspace)
 [![docs.rs](https://docs.rs/nsh-workspace/badge.svg)](https://docs.rs/nsh-workspace/)
 
-Dock, float and minimize panels inside one [Native Shell](https://nsh.dev/) surface. Moving a panel changes its placement, not the session that holds its draft or selection.
+Build a dockable workspace in Rust. Split a tab group, detach an editor, maximize it, or undo a layout change without copying its session or losing a draft. One model drives [Native Shell](https://nsh.dev/), a custom renderer, or a browser tab.
 
-Use [nsh-workspace](crates/nsh-workspace) for both modes, or pick only the crate you need. Requires Rust 1.97 or later.
-
-```sh
-cargo add nsh-workspace
-```
+Use [nsh-workspace](crates/nsh-workspace) for the integrated API or depend on individual crates. Requires Rust 1.97 or later. The default `nsh` adapters are unstyled. Disable default features for pure Rust; enable `serde` for layout persistence.
 
 | Crate | Responsibility |
 | --- | --- |
-| [nsh-panel](crates/nsh-panel) | Stable panel IDs and typed sessions |
-| [nsh-layout](crates/nsh-layout) | Placement, activation order, minimization and versioned snapshots |
-| [nsh-dock](crates/nsh-dock) | Tab groups, selection, reordering and the NSH `DockArea` bridge |
-| [nsh-float](crates/nsh-float) | Floating frames, drag handles, resizing, stacking and viewport constraints |
-| [nsh-workspace](crates/nsh-workspace) | One API for both hosts and the sessions they share |
-
-The default `nsh` feature on the three UI crates adds unstyled adapters. Disable default features for pure Rust. Enable `serde` on `nsh-layout` or `nsh-workspace` to save positions and order without serializing application data.
+| [nsh-panel](crates/nsh-panel) | Stable keys, live sessions and operation policies |
+| [nsh-layout](crates/nsh-layout) | Split trees, activation, window state and validated snapshots |
+| [nsh-dock](crates/nsh-dock) | Group selection, tab overflow and native `DockArea` edits |
+| [nsh-float](crates/nsh-float) | Drag, eight-way resize, snap previews and window arrangement |
+| [nsh-workspace](crates/nsh-workspace) | Policy enforcement, keyboard navigation, presets, recovery and undo |
 
 ## Try it from this checkout
 
-Build the [offline desktop demo](examples/desktop) with `python3 examples/desktop/build.py`, then open `target/meadow/NSH-Desktop.html` in a browser.
-
 ```sh
-cargo run -p nsh-workspace --example round_trip
+cargo run -p nsh-workspace --no-default-features --example workbench
 cargo test -p nsh-workspace --test nsh
+python3 examples/desktop/build.py
+node web/smoke.mjs
 ```
 
-The [console example](crates/nsh-workspace/examples/round_trip.rs) exercises the data model. The [engine tests](crates/nsh-workspace/tests/nsh.rs) use an [NSH input and drag handle](crates/nsh-workspace/tests/support/mod.rs) to check text and position across host changes. Neither command opens an OS window.
+The [workbench](crates/nsh-workspace/examples/workbench.rs) combines a resource selection, editor, metrics and logs. The [NSH engine tests](crates/nsh-workspace/tests/nsh.rs) exercise real controls without opening an OS window. The [offline desktop](examples/desktop) builds `target/meadow/NSH-Desktop.html` and a separate [ES module with TypeScript declarations](web) in `target/web/`.
 
-## Scope
+## Upgrading from 0.1
 
-Floating windows share one application surface, including inside a browser tab. No popup or native child window is required. The portable dock model has one tab group per region. It rejects native edits it cannot represent, such as nested splits, instead of losing information. The application owns presentation, taskbar controls, storage and view-specific focus policy.
+Keep using stable `PanelId` values. Version 1 snapshots are read as one tab group per populated region; new saves use version 2. Older readers cannot read the new format. Register live sessions before restoring. `restore_layout` remains strict; `restore_with` can keep newly added panels and report obsolete ones. Invalid structures and prohibited changes are rejected, never partially applied. Persist `layout()` only, not the application session or transient view model.
+
+Window placement is local to one application surface. Maximization preserves the underlying slot; it is not center docking. The host owns styling, storage, confirmation prompts, actual keyboard bindings and focus/IME handling. Named layouts share the same sessions; they are not independent application instances.
 
 ## Verify
 
@@ -49,7 +45,7 @@ cargo check --workspace --all-features --target wasm32-unknown-unknown
 
 ## Releases
 
-The five crates share one stable version. Update `workspace.package.version` and the four local dependency versions in `Cargo.toml`, refresh both `Cargo.lock` files (root and `examples/desktop/engine`), and commit to `master`.
+The five crates share one version. Update `workspace.package.version` and the four local dependency versions in `Cargo.toml`, refresh both `Cargo.lock` files (root and `examples/desktop/engine`), and commit to `master`.
 
 Run [Release](https://github.com/AprilNEA/nsh-workspace/actions/workflows/release.yml) manually for a dry run. To publish, push a new `vX.Y.Z` tag matching that commit's version. After CI and a dry run pass, the `crates-io` environment uses [Trusted Publishing](https://crates.io/docs/trusted-publishing) to publish in dependency order. If interrupted, re-run the original tag workflow to resume without re-uploading published versions.
 

@@ -3,11 +3,13 @@ import argparse
 import base64
 import json
 from pathlib import Path
+import shutil
 import subprocess
 
 HERE = Path(__file__).resolve().parent
 TARGET = HERE.parents[1] / 'target'
 BINDINGS = TARGET / 'desktop-bindings'
+WEB = TARGET / 'web'
 
 
 def compile_bridge():
@@ -22,6 +24,12 @@ def compile_bridge():
     module = Path(metadata['target_directory']) / 'wasm32-unknown-unknown' / 'release' / (lib['name'].replace('-', '_') + '.wasm')
     subprocess.run(['wasm-bindgen', '--target', 'no-modules', '--out-dir', str(BINDINGS),
                     '--out-name', 'desk', str(module)], cwd=engine, check=True)
+    subprocess.run(['wasm-bindgen', '--target', 'web', '--out-dir', str(WEB),
+                    '--out-name', 'engine', str(module)], cwd=engine, check=True)
+    for name in ('index.js', 'index.d.ts', 'package.json', 'README.md'):
+        shutil.copyfile(HERE.parents[1] / 'web' / name, WEB / name)
+    for name in ('LICENSE-MIT', 'LICENSE-APACHE'):
+        shutil.copyfile(HERE.parents[1] / name, WEB / name)
 
 
 def b64(path):
@@ -37,9 +45,9 @@ def bundle():
         assets[path.stem] = f'data:image/{mime};base64,{b64(path)}'
     html = (HERE / 'shell.html').read_text(encoding='utf-8')
     sections = {
-        'STYLE': '\n'.join((HERE / f).read_text(encoding='utf-8') for f in ('desktop.css', 'pictures.css', 'accessories.css')),
+        'STYLE': '\n'.join((HERE / f).read_text(encoding='utf-8') for f in ('desktop.css', 'pictures.css', 'accessories.css', 'splits.css')),
         'WASM_GLUE': (BINDINGS / 'desk.js').read_text(encoding='utf-8'),
-        'SCRIPT': '\n'.join((HERE / f).read_text(encoding='utf-8') for f in ('controls.js', 'accessories.js', 'pictures.js', 'desktop.js')),
+        'SCRIPT': '\n'.join((HERE / f).read_text(encoding='utf-8') for f in ('controls.js', 'accessories.js', 'pictures.js', 'splits.js', 'desktop.js')),
         'ICON': assets['pc'], 'ASSETS': json.dumps(assets), 'WASM': b64(BINDINGS / 'desk_bg.wasm')
     }
     for key, text in sections.items():

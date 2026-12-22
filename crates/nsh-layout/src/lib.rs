@@ -1,14 +1,18 @@
 #![doc = include_str!("../README.md")]
 
+mod docks;
 mod placement;
 #[cfg(feature = "serde")]
 mod snapshot;
+mod window;
 
 use std::collections::{BTreeMap, btree_map::Entry};
 use thiserror::Error;
 
+pub use docks::{Axis, DockNode, MAX_DOCK_DEPTH, RegionOptions};
 pub use nsh_panel::{InvalidPanelId, PanelId};
 pub use placement::{DockSide, InvalidSize, PanelState, Placement, Rect};
+use window::WindowState;
 
 /// A rejected layout edit. No edit is applied on failure.
 #[derive(Clone, Debug, Eq, Error, PartialEq)]
@@ -23,6 +27,18 @@ pub enum LayoutError {
     /// A hidden panel must be restored before activation.
     #[error("panel `{0}` is minimized")]
     Minimized(PanelId),
+    /// The operation requires a docked target.
+    #[error("panel `{0}` is not docked")]
+    NotDocked(PanelId),
+    /// The operation requires a floating panel.
+    #[error("panel `{0}` is not floating")]
+    NotFloating(PanelId),
+    /// The panel's capabilities prohibit this action.
+    #[error("panel `{0}` denies action {1}")]
+    Denied(PanelId, nsh_panel::PanelAction),
+    /// The proposed dock structure or dimensions are invalid.
+    #[error("invalid dock tree: {0}")]
+    InvalidDock(&'static str),
 }
 
 /// An in-app arrangement with independent tab and activation order.
@@ -35,6 +51,9 @@ pub struct Layout {
     states: BTreeMap<PanelId, PanelState>,
     order: Vec<PanelId>,
     activation: Vec<PanelId>,
+    roots: Vec<(DockSide, DockNode)>,
+    regions: [RegionOptions; 4],
+    windows: WindowState,
 }
 
 impl Layout {
@@ -84,12 +103,15 @@ impl Layout {
     /// # Errors
     /// Returns [`LayoutError::Duplicate`] for an existing key.
     pub fn insert(&mut self, id: PanelId, placement: Placement) -> Result<(), LayoutError> {
-        match self.states.entry(id) {
+        match self.states.entry(id.clone()) {
             Entry::Occupied(slot) => Err(LayoutError::Duplicate(slot.key().clone())),
             Entry::Vacant(slot) => {
                 self.order.push(slot.key().clone());
-                self.activation.push(slot.key().clone());
                 slot.insert(PanelState::Visible(placement));
+                if let Placement::Docked(side) = placement {
+                    self.attach_dock(&id, side);
+                }
+                self.activation.push(id);
                 Ok(())
             }
         }
@@ -100,6 +122,8 @@ impl Layout {
         let state = self.states.remove(id)?;
         self.order.retain(|key| key != id);
         self.activation.retain(|key| key != id);
+        self.detach_dock(id);
+        self.windows.remove(id);
         Some(state)
     }
 
@@ -108,11 +132,16 @@ impl Layout {
     /// # Errors
     /// Returns [`LayoutError::Unknown`] for a missing key.
     pub fn place(&mut self, id: &PanelId, placement: Placement) -> Result<(), LayoutError> {
-        let state = self
-            .states
-            .get_mut(id)
-            .ok_or_else(|| LayoutError::Unknown(id.clone()))?;
-        *state = PanelState::Visible(placement);
+        let old_placement = self.registered(id)?.placement();
+        if old_placement != placement {
+            self.detach_dock(id);
+            if let Placement::Docked(side) = placement {
+                self.attach_dock(id, side);
+            }
+        }
+        self.states
+            .insert(id.clone(), PanelState::Visible(placement));
+        self.windows.placed(id, old_placement, placement);
         self.raise(id);
         Ok(())
     }
@@ -161,7 +190,8 @@ impl Layout {
     /// Returns [`LayoutError::Unknown`] for a missing key.
     pub fn restore(&mut self, id: &PanelId) -> Result<(), LayoutError> {
         if let PanelState::Minimized(place) = self.registered(id)? {
-            self.place(id, place)?;
+            self.states.insert(id.clone(), PanelState::Visible(place));
+            self.raise(id);
         }
         Ok(())
     }
@@ -189,6 +219,7 @@ impl Layout {
         } else if to < from {
             self.order[to..=from].rotate_right(1);
         }
+        self.reorder_docks();
         Ok(())
     }
 

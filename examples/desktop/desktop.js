@@ -9,7 +9,7 @@ const info = id => apps[id][0];
 const icon = id => image(id === 'help' ? 'pc' : id);
 const frames = new Map();
 let snapshot = JSON.parse(desk.snapshot()), gesture, beforeShowDesktop;
-const sideLabels = {left:'停靠到左侧',right:'停靠到右侧',bottom:'停靠到底部',center:'最大化'};
+const sideLabels = {left:'停靠到左侧',right:'停靠到右侧',bottom:'停靠到底部',center:'居中停靠',maximize:'最大化'};
 const width = () => surface.clientWidth, height = () => surface.clientHeight;
 const state = id => snapshot.panels.find(p => p.id === id);
 const initialNote = '海边旅行清单\n\n1. 查好去灯塔的路线\n2. 带上相机和两卷胶片\n3. 给家里寄张明信片';
@@ -48,31 +48,45 @@ function regions(extra) {
   const sideWidth = both ? Math.floor(W/2) : Math.min(W,Math.max(325,Math.round(W*.435)));
   const bottomHeight = Math.min(H,Math.max(224,Math.floor(H*.42)));
   const sideHeight = used('bottom') && H>480 ? H-bottomHeight : H;
+  if (used('center') && (used('left') || used('right'))) {
+    const sides=['left','center','right'].filter(used);
+    const stacked=W<610, boxes={bottom:[0,H-bottomHeight,W,bottomHeight]};
+    sides.forEach((side,i)=>{
+      const extent=stacked?sideHeight:W;
+      const start=Math.floor(i*extent/sides.length), end=Math.floor((i+1)*extent/sides.length);
+      boxes[side]=stacked?[0,start,W,end-start]:[start,0,end-start,sideHeight];
+    });
+    return boxes;
+  }
   if (W<610 && both) {
     const split=Math.floor(sideHeight/2);
-    return {left:[0,0,W,split],right:[0,split,W,sideHeight-split],bottom:[0,H-bottomHeight,W,bottomHeight],center:[0,0,W,H]};
+    return {left:[0,0,W,split],right:[0,split,W,sideHeight-split],bottom:[0,H-bottomHeight,W,bottomHeight],center:[0,0,W,sideHeight]};
   }
-  return {left:[0,0,sideWidth,sideHeight],right:[W-sideWidth,0,both?W-sideWidth:sideWidth,sideHeight],bottom:[0,H-bottomHeight,W,bottomHeight],center:[0,0,W,H]};
+  return {left:[0,0,sideWidth,sideHeight],right:[W-sideWidth,0,both?W-sideWidth:sideWidth,sideHeight],bottom:[0,H-bottomHeight,W,bottomHeight],center:[0,0,W,sideHeight]};
 }
 function render() {
   snapshot=JSON.parse(desk.snapshot());
-  const slots=regions();
+  const leaves=projectDocks(regions());
   for (const p of snapshot.panels) {
-    const f=frames.get(p.id), {node,task}=f;
+    const f=frames.get(p.id);
+    if (!f) continue;
+    const {node,task}=f;
     const active=snapshot.active===p.id;
-    node.hidden=p.minimized || !!(p.side && snapshot.selected[p.side]!==p.id);
+    node.hidden=p.minimized || (snapshot.maximized ? snapshot.maximized!==p.id : !!p.side && !leaves.has(p.id));
     node.classList.toggle('active',active);
     task.setAttribute('aria-pressed',active);
     task.classList.toggle('minimized',p.minimized);
     if (node.hidden) continue;
-    const mode=p.side==='center'?'full':p.side?'dock':'float';
+    const mode=snapshot.maximized===p.id?'full':p.side?'dock':'float';
     node.dataset.mode=mode; node.dataset.side=p.side || '';
-    node.style.zIndex=active?100:p.side?1:10+snapshot.windows.indexOf(p.id);
-    const rect=p.side?slots[p.side]:p.rect;
+    node.dataset.topmost=String(!!p.topmost);
+    node.dataset.maximized=String(!!p.maximized);
+    node.style.zIndex=mode==='full'?900:!p.side&&p.topmost?(active?800:700+snapshot.windows.indexOf(p.id)):active?100:p.side?1:10+snapshot.windows.indexOf(p.id);
+    const rect=mode==='full'?[0,0,width(),height()]:p.side?leaves.get(p.id).rect:p.rect;
     f.rect=rect;
     geometry(node,rect);
-    f.grip.hidden=!!p.side;
-    const peers=p.side && p.side!=='center' ? snapshot.panels.filter(q=>!q.minimized && q.side===p.side):[];
+    for (const grip of f.grips) grip.hidden=mode!=='float';
+    const peers=p.side && mode!=='full' ? leaves.get(p.id).peers:[];
     const tabKey=peers.map(t=>t.id).join(',');
     if (tabKey!==f.tabKey) {
       f.tabs.replaceChildren(); f.tabKey=tabKey;
@@ -83,43 +97,47 @@ function render() {
       }
       f.tabs.hidden=peers.length<2;
     }
-    if (mode!==f.mode) {
-      f.mode=mode;
-      for (const [control, symbol, label] of [[f.dock,mode==='dock'?'float':'dock',mode==='dock'?'取消停靠':'停靠窗口'],[f.max,mode==='full'?'restore':'max',mode==='full'?'还原大小':'最大化']]) {
+    const chromeKey=mode+':'+p.maximized;
+    if (chromeKey!==f.chromeKey) {
+      f.chromeKey=chromeKey;
+      for (const [control, symbol, label] of [[f.dock,p.side?'float':'dock',p.side?'取消停靠':'停靠窗口'],[f.max,p.maximized?'restore':'max',p.maximized?'还原大小':'最大化']]) {
         control.title=control.ariaLabel=label; control.replaceChildren(glyph(symbol,16));
       }
     }
   }
 }
+function floatingRect(id) {
+  return state(id)?.lastRect || initialRect(id);
+}
+function focusActive() {
+  const f=frames.get(snapshot.active);
+  if (!f || f.node.hidden) { $('#start').focus({preventScroll:true}); return; }
+  const target=f.focusTarget;
+  (target?.isConnected && f.node.contains(target) && target.getClientRects().length ? target : f.handle).focus({preventScroll:true});
+}
 function activate(id) {
   const p=state(id);
   if (!p) return;
-  if (p.minimized) {
-    desk.restore(id);
-    if (p.rect) put(id,p.rect);
-  }
+  if (p.minimized) desk.restore(id);
   desk.activate(id); render();
 }
 function moveTo(id, side) {
-  const f=frames.get(id), p=state(id);
-  if (p.rect) f.last=p.rect.slice();
-  if (side) desk.dock(id,side); else put(id,f.last);
+  if (side) desk.dock(id,side); else put(id,floatingRect(id));
   render();
 }
 function put(id, [x,y,w,h]) {
   desk.drag(id, x,y,w,h,0,0,width(),height());
 }
 function toggleMax(id) {
-  const f=frames.get(id), p=state(id);
-  if (p.side==='center') moveTo(id,f.beforeMax || null);
-  else { f.beforeMax=p.side; moveTo(id,'center'); }
+  if (state(id).maximized) desk.unmaximize(id); else desk.maximize(id);
+  render();
 }
-function minimize(id) { desk.minimize(id); render(); }
+function minimize(id) { desk.minimize(id); render(); focusActive(); }
 function closeWindow(id) {
   if (id==='notes') storage.write('draft',desk.text(id));
   const f=frames.get(id);
   f.onClose?.(); f.node.remove(); f.task.remove(); frames.delete(id);
-  desk.close(id); render();
+  desk.close(id); render(); focusActive();
 }
 function placementItems(id) {
   return [
@@ -128,9 +146,10 @@ function placementItems(id) {
   ];
 }
 function systemMenu(id, anchor, point) {
-  menu(anchor,[...placementItems(id),null,
+  menu(anchor || frames.get(id).handle,[...placementItems(id),null,
     {label:'最小化',action:()=>minimize(id),icon:'min'},
-    {label:state(id).side==='center'?'还原大小':'最大化',action:()=>toggleMax(id),icon:'max'},null,
+    {label:state(id).maximized?'还原大小':'最大化',action:()=>toggleMax(id),icon:'max'},
+    {label:'置顶浮窗',checked:!!state(id).topmost,disabled:!!state(id).side,action:()=>{desk.pin(id,!state(id).topmost);render();}},null,
     {label:'关闭',action:()=>closeWindow(id),icon:'close'}],point);
 }
 function create(id) {
@@ -149,32 +168,57 @@ function create(id) {
   };
   const dock=action('dock','停靠窗口',()=>{
     const side=state(id).side;
-    if(side && side!=='center') moveTo(id,null); else menu(dock,placementItems(id));
+    if(side) moveTo(id,null); else menu(dock,placementItems(id));
   });
   const max=action('max','最大化',()=>toggleMax(id));
   cap.append(badge,handle,dock,action('min','最小化',()=>minimize(id)),max,action('close','关闭',()=>closeWindow(id)));
-  const grip=el('div','grip'); grip.append(glyph('grip',14)); grip.title='调整大小';
-  node.append(cap,tabs,pane,grip);
-  const task=button(name,'task',()=>{
-    if (snapshot.active===id) minimize(id); else activate(id);
+  const edgeNames={n:'上边',ne:'右上角',e:'右边',se:'右下角',s:'下边',sw:'左下角',w:'左边',nw:'左上角'};
+  const grips=Object.entries(edgeNames).map(([edge,name])=>{
+    const grip=el('div',edge==='se'?'grip resize-edge':'resize-edge');
+    grip.dataset.edge=edge; grip.title=grip.ariaLabel='调整大小：'+name;
+    grip.tabIndex=0; grip.setAttribute('role','button');
+    if (edge==='se') grip.append(glyph('grip',14));
+    grip.addEventListener('pointerdown',e=>begin(e,id,edge));
+    grip.addEventListener('keydown',e=>{
+      if(e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+      const dir={ArrowLeft:[-12,0],ArrowRight:[12,0],ArrowUp:[0,-12],ArrowDown:[0,12]}[e.key];
+      if (!dir) return;
+      e.preventDefault(); updateGeometry(id,edge,frames.get(id).rect,...dir);render();
+    });
+    return grip;
   });
+  node.append(cap,tabs,pane,...grips);
+  const task=button(name,'task',()=>{
+    if (snapshot.active===id) minimize(id); else {activate(id);focusActive();}
+  });
+  task.dataset.panel=id;
   const taskName=el('span','',name); task.append(icon(id),taskName); taskbar.append(task);
-  const f={node,task,pane,handle,grip,dock,max,tabs,last:box}; frames.set(id,f);
+  const f={node,task,pane,handle,grips,dock,max,tabs}; frames.set(id,f);
   surface.append(node);
   node.addEventListener('pointerdown',()=>{ if(snapshot.active!==id) activate(id); },true);
-  node.addEventListener('focusin',()=>{if (!node.hidden && state(id) && snapshot.active!==id) activate(id);});
+  node.addEventListener('focusin',e=>{
+    if (pane.contains(e.target) || e.target===handle) f.focusTarget=e.target;
+    if (!node.hidden && state(id) && snapshot.active!==id) activate(id);
+  });
   handle.addEventListener('dblclick',()=>toggleMax(id));
   handle.addEventListener('contextmenu',e=>{e.preventDefault();systemMenu(id,null,[e.clientX,e.clientY]);});
   handle.addEventListener('keydown',e=>{
+    if(e.isComposing || e.ctrlKey || e.metaKey) return;
     if(e.key==='Enter'||e.key===' ') {e.preventDefault(); systemMenu(id,handle);return;}
     const dir={ArrowLeft:[-12,0],ArrowRight:[12,0],ArrowUp:[0,-12],ArrowDown:[0,12]}[e.key];
     if(!dir) return;
     e.preventDefault();
-    if(e.altKey) {moveTo(id, {ArrowLeft:'left',ArrowRight:'right',ArrowUp:'center',ArrowDown:'bottom'}[e.key]);return;}
-    if(state(id).side) moveTo(id,null);
-    updateGeometry(id,e.shiftKey,f.rect,...dir);render();
+    if(e.altKey) {
+      if(e.key==='ArrowUp') {desk.maximize(id);render();}
+      else moveTo(id, {ArrowLeft:'left',ArrowRight:'right',ArrowDown:'bottom'}[e.key]);
+      return;
+    }
+    desk.begin_edit();
+    if(state(id).side || state(id).maximized) moveTo(id,null);
+    updateGeometry(id,e.shiftKey?'se':null,f.rect,...dir);
+    desk.commit_edit();render();
   });
-  for (const target of [handle,grip]) target.addEventListener('pointerdown',e=>begin(e,id,target===grip));
+  handle.addEventListener('pointerdown',e=>begin(e,id,null));
   const api={
     read:()=>desk.text(id), write:text=>{desk.edit(id,text);storage.write('draft',text);},
     save:()=>toast(storage.write('draft',desk.text(id))?'已保存到本机':'浏览器没有开放本地存储，请下载文本。'),
@@ -201,7 +245,7 @@ function launch(request) {
   if (id==='display') f.pane.querySelector('.photo-viewport').focus({preventScroll:true});
 }
 function updateGeometry(id,resize,start,dx,dy) {
-  if(resize) desk.resize(id,...start,dx,dy,apps[id][1],apps[id][2],width(),height());
+  if(resize) desk.resize_edge(id,resize,...start,dx,dy,apps[id][1],apps[id][2],width(),height());
   else desk.drag(id,...start,dx,dy,width(),height());
 }
 function begin(e,id,resize) {
@@ -209,7 +253,8 @@ function begin(e,id,resize) {
   e.preventDefault();
   const f=frames.get(id), target=e.currentTarget;
   f.handle.focus({preventScroll:true});
-  const start=f.rect.slice(), original=state(id).side;
+  const start=f.rect.slice(), original=!!state(id).side || !!state(id).maximized;
+  if (!desk.begin_edit()) return;
   const g={target,id,pointer:e.pointerId,resize,start,original,x:e.clientX,y:e.clientY,moved:false,edge:null};
   gesture=g; target.setPointerCapture(e.pointerId);
   target.onpointermove=track;
@@ -224,7 +269,7 @@ function track(e) {
     if(Math.hypot(dx,dy)<(e.pointerType==='touch'?9:3)) return;
     g.moved=true;
     if(g.original) {
-      const [, , w,h]=frames.get(g.id).last;
+      const [, , w,h]=floatingRect(g.id);
       g.start=[Math.round(g.x-(g.x-g.start[0])*w/g.start[2]),Math.round(g.y-15),w,h];
     }
   }
@@ -232,90 +277,119 @@ function track(e) {
   render();
   if(g.resize) return;
   const dist=e.pointerType==='touch'?30:20;
-  const edge=e.clientX<=dist?'left':e.clientX>=width()-dist?'right':e.clientY<=dist?'center':e.clientY>=height()-dist?'bottom':null;
+  const edge=JSON.parse(desk.snap_preview(Math.round(e.clientX),Math.round(e.clientY),width(),height(),dist))?.target || null;
   if(g.edge===edge) return;
   g.edge=edge;
   const preview=$('#preview'); preview.classList.toggle('on',!!edge);
-  if (edge) { geometry(preview,regions(edge)[edge]); preview.firstElementChild.textContent=sideLabels[edge]; }
+  if (edge) { geometry(preview,edge==='maximize'?[0,0,width(),height()]:regions(edge)[edge]); preview.firstElementChild.textContent=sideLabels[edge]; }
 }
 function end(cancel) {
   if(!gesture) return;
-  const {target,id,moved,pointer,edge,start,original}=gesture; gesture=null;
+  const {target,id,moved,pointer,edge}=gesture; gesture=null;
   target.onpointermove=target.onpointerup=target.onlostpointercapture=target.onpointercancel=null;
   if(target.hasPointerCapture(pointer)) target.releasePointerCapture(pointer);
   $('#preview').classList.remove('on');
-  if(!moved||!state(id)) return;
-  if(cancel) {
-    if(original) desk.dock(id,original); else put(id,start);
-    render();
-  } else if(edge) {
-    const f=frames.get(id);
-    if(!original) f.last=start;
-    if(edge==='center' && original!=='center') f.beforeMax=original;
-    desk.dock(id,edge); render();
-  }
+  if(cancel || !moved || !state(id)) desk.cancel_edit();
+  else if (edge) {
+    // The last preview touches the viewport edge, not the user's restore position.
+    // Apply the snap to the starting placement, preserving its group and bounds.
+    if (desk.cancel_edit()) {
+      if (edge==='maximize') desk.maximize(id); else desk.dock(id,edge);
+    }
+  } else desk.commit_edit();
+  render();
 }
 function showDesktop() {
   dismiss();
   const visible=snapshot.panels.filter(p=>!p.minimized);
   if(visible.length) {
     beforeShowDesktop=desk.save();
-    for(const p of visible) desk.minimize(p.id);
+    desk.minimize_all();
   } else {
-    if(!beforeShowDesktop || !desk.load(beforeShowDesktop)) {
+    if(!beforeShowDesktop || !desk.merge(beforeShowDesktop)) {
       for(const id of frames.keys()) desk.restore(id);
     }
     beforeShowDesktop=null;
-    render();refit();return;
+    render();refit();focusActive();return;
   }
-  render();
+  render();focusActive();
 }
 function arrange(kind) {
   if(kind==='reset') {
     for(const id of [...frames.keys()]) if(!['photos','notes','display'].includes(id)) closeWindow(id);
     for(const id of ['photos','notes','display']) { if(!frames.has(id)) create(id); put(id,initialRect(id)); }
     if(width()<690) {desk.minimize('photos');desk.minimize('notes');}
+  } else if(kind==='tile') {
+    if (!frames.size) {arrange('reset');return;}
+    desk.begin_edit();
+    [...frames.keys()].forEach((id,i)=>desk.dock(id,i%2?'right':'left'));
+    desk.commit_edit();
   } else {
-    let ids=[...frames.keys()];
-    if(!ids.length) {arrange('reset');return;}
-    if(kind==='tile') {
-      ids.forEach((id,i)=>{ if(state(id)?.rect) frames.get(id).last=state(id).rect;desk.dock(id,i%2?'right':'left'); });
-    } else ids.forEach((id,i)=>put(id,[50+i*33,32+i*33,...initialRect(id).slice(2)]));
+    desk.arrange(kind,width(),height());
   }
   beforeShowDesktop=null;render();
 }
 function storeLayout() {
-  const poses=Object.fromEntries([...frames].map(([id,f])=>[id,f.last]));
-  toast(storage.write('layout',JSON.stringify({layout:desk.save(),poses}))?'窗口布局已保存':'无法写入本地存储');
+  toast(storage.write('layout',JSON.stringify({layout:desk.save()}))?'窗口布局已保存':'无法写入本地存储');
+}
+function restoreSaved(saved) {
+  if (!saved || typeof saved.layout!=='string') return false;
+  if (!saved.poses) return desk.merge(saved.layout);
+  // The 0.1 desktop alone used center to mean zoom and stored frames separately.
+  // Validate with Rust before replaying these host-specific hints as one edit.
+  if (!desk.begin_edit()) return false;
+  if (!desk.merge(saved.layout)) { desk.cancel_edit(); return false; }
+  const old=JSON.parse(saved.layout);
+  if (old.version===1) {
+    for (const [id,slot] of old.panels) {
+      const side=(slot.visible || slot.minimized).docked;
+      if (!side || !frames.has(id)) continue;
+      const box=saved.poses[id];
+      const valid=Array.isArray(box) && box.length===4 && box.every(Number.isInteger)
+        && box.slice(0,2).every(v=>v>=-2147483648 && v<=2147483647)
+        && box.slice(2).every(v=>v>0 && v<=4294967295);
+      put(id,valid ? box : initialRect(id));
+      if (side==='center') desk.maximize(id); else desk.dock(id,side);
+      if (slot.minimized) desk.minimize(id);
+    }
+    for (const id of old.activation) if (frames.has(id)) desk.activate(id);
+  }
+  return desk.commit_edit();
 }
 function loadLayout() {
+  end(true);
   let saved;
   try { saved=JSON.parse(storage.read('layout')); } catch { saved=null; }
-  if(!saved||typeof saved.layout!=='string'||!desk.load(saved.layout)) {
-    toast('请先打开与保存时相同的窗口，再恢复布局。');return;
+  if(!restoreSaved(saved)) {
+    toast('没有可恢复的有效布局，请先保存布局。');return;
   }
-  for(const [id,f] of frames) {
-    const rect=saved.poses?.[id];
-    if(Array.isArray(rect)&&rect.length===4&&rect.every(Number.isInteger)&&rect[2]>0&&rect[3]>0) f.last=rect;
-  }
-  render();refit();toast('已恢复窗口布局');
+  beforeShowDesktop=null;refit();focusActive();toast('已恢复窗口布局');
+}
+function history(reverse) {
+  end(true);dismiss();
+  const changed=reverse?desk.undo():desk.redo();
+  render();
+  if(changed) focusActive();
+  else toast(reverse?'没有可撤销的布局操作':'没有可重做的布局操作');
 }
 function arrangeItems() {
-  return [{label:'并排停靠',icon:'tile',action:()=>arrange('tile')},{label:'层叠窗口',icon:'cascade',action:()=>arrange('cascade')},
+  return [{label:'工作台分屏',icon:'tile',action:()=>workbench()},{label:'合并为标签',action:()=>workbench(true)},null,
+    {label:'并排停靠',icon:'tile',action:()=>arrange('tile')},{label:'层叠窗口',icon:'cascade',action:()=>arrange('cascade')},
+    {label:'按列排列',action:()=>arrange('columns')},{label:'按行排列',action:()=>arrange('rows')},
+    {label:'切换窗口',shortcut:'Ctrl+F6',action:()=>{desk.cycle(false);render();focusActive();}},null,
+    {label:'撤销布局',shortcut:'Ctrl+Z',action:()=>history(true)},{label:'重做布局',shortcut:'Ctrl+Shift+Z',action:()=>history(false)},
     {label:'显示桌面 / 还原',icon:'desk',action:showDesktop},null,{label:'保存布局',icon:'save',action:storeLayout},
     {label:'恢复布局',action:loadLayout,disabled:!storage.read('layout')},null,{label:'重置布局',icon:'reset',action:()=>arrange('reset')}];
 }
 function refit() {
   dismiss();end(true);
-  const current=snapshot.active;
-  for(const id of snapshot.windows) put(id,state(id).rect);
-  if(current) desk.activate(current);
+  desk.refit(width(),height());
   render();
 }
 function mountHelp(pane,api) {
   const content=el('div','about'), head=el('header');
   head.append(icon('pc'),'NSH Workspace');content.append(head);
-  for (const line of ['拖动标题栏移动窗口，拖到屏幕左、右或下边缘即可停靠。多个窗口停靠在同侧会组成标签组。','双击标题栏切换最大化。点标题栏左上角的图标可选择停靠方向。选中标题栏后，按方向键移动，按 Shift 与方向键调整大小。','在开始菜单中保存或恢复布局。记事本草稿只保存在本机，重置布局不会清空草稿。']) content.append(el('p','',line));
+  for (const line of ['拖动标题栏移动窗口，拖到屏幕左、右或下边缘即可停靠。在开始菜单选择“工作台分屏”，拖动分隔条调整大小，或选择“合并为标签”。','双击标题栏切换最大化。窗口菜单可置顶浮窗；拖动任一边框或角落调整大小，按 Escape 取消。','标题栏方向键移动，Shift 与方向键调整大小。Ctrl+F6 切换窗口，Shift 反向切换；Ctrl+Z 撤销布局，Ctrl+Shift+Z 重做。编辑文字时不接管快捷键。','在开始菜单中保存或恢复布局。恢复时保留当前打开的窗口和草稿，不会重新打开已关闭的应用。']) content.append(el('p','',line));
   content.append(button('确定','classic',api.close,'确定'));pane.append(content);
 }
 function startMenu() {
@@ -362,9 +436,20 @@ surface.addEventListener('contextmenu',e=>{
   e.preventDefault();menu(null,[...arrangeItems(),null,{label:'切换壁纸',icon:'desk',action:()=>setWallpaper((wallpaper+1)%pictures.length)},{label:'使用帮助',icon:'info',action:()=>launch('help')}],[e.clientX,e.clientY]);
 });
 window.addEventListener('resize',refit);
-window.addEventListener('blur',()=>{end(true);dismiss();});
+window.addEventListener('blur',()=>{end(true);desk.end_cycle();dismiss();});
+document.addEventListener('keyup',e=>{if(e.key==='Control') desk.end_cycle();});
 document.addEventListener('keydown',e=>{
-  if(e.key==='Escape' && gesture) end(true);
+  if(e.isComposing || e.keyCode===229 || e.defaultPrevented) return;
+  if(e.key==='Escape' && gesture) {e.preventDefault();end(true);return;}
+  if(e.target.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"]')) return;
+  if (!popup.hidden) return;
+  if(e.ctrlKey && !e.altKey && !e.metaKey && e.key==='F6') {
+    e.preventDefault();end(true);desk.cycle(e.shiftKey);render();focusActive();return;
+  }
+  if((e.ctrlKey || e.metaKey) && !e.altKey && !gesture) {
+    const key=e.key.toLowerCase();
+    if(key==='z' || (key==='y' && !e.shiftKey)) {e.preventDefault();history(key==='z'&&!e.shiftKey);return;}
+  }
   if(e.ctrlKey && e.key==='Escape') {e.preventDefault();startMenu();}
 });
 clock(); setInterval(clock,10000);

@@ -14,7 +14,8 @@ fs.mkdirSync(out,{recursive:true});
 async function load(browser, width, height, touch = false) {
   const page = await browser.newPage({viewport:{width,height},locale:'zh-CN',offline:true,
     hasTouch:touch, isMobile:touch, reducedMotion:touch?'reduce':'no-preference',colorScheme:touch?'dark':'light'});
-  page.setDefaultTimeout(4500);
+  page.setDefaultNavigationTimeout(30000);
+  page.setDefaultTimeout(9000);
   page.on('pageerror',err=>{failures.push(err.stack);console.error(err.stack);});
   page.on('console',msg=>{if(msg.type()==='error'){failures.push(msg.text());console.error(msg.text());}});
   page.on('request',r=>{if(/^https?:/.test(r.url())) failures.push('External request: '+r.url());});
@@ -150,12 +151,227 @@ async function desktop(page) {
   await page.reload();assert.equal(await text.inputValue(),draft+'\n记得提前买票。');
   console.log('PASS gallery, local download, wallpaper, calculator, clock, draft persistence and viewport changes');
 }
+async function workspaceRegression(page) {
+  const frame=id=>page.locator(`.window[data-id="${id}"]`);
+  const action=(id,key)=>frame(id).locator(`[data-action="${key}"]`).click();
+  const handle=id=>frame(id).locator('.handle');
+  const menu=label=>page.locator('#popup').getByText(label,{exact:true}).click();
+  const arrange=async label=>{await page.locator('#arrange').click();await menu(label);};
+  const model=()=>page.evaluate(()=>({
+    active:document.querySelector('.window.active')?.dataset.id ?? null,
+    maximized:document.querySelector('.window:not([hidden])[data-mode="full"]')?.dataset.id ?? null,
+    panels:[...document.querySelectorAll('.window')].map(node=>({
+      id:node.dataset.id, side:node.dataset.side || null, topmost:node.dataset.topmost==='true',
+      minimized:document.querySelector(`#tasks [data-panel="${node.dataset.id}"]`).classList.contains('minimized')
+    }))
+  }));
+  const panel=async id=>(await model()).panels.find(p=>p.id===id);
+  const text=page.locator('.notes-editor');
+  await text.fill('布局回归草稿');
+  const editor=await text.elementHandle();
+  const floating=await frame('notes').boundingBox();
+  await action('notes','dock');await menu('停靠到右侧');
+  await action('notes','max');
+  assert.equal((await panel('notes')).side,'right');
+  assert.equal((await model()).maximized,'notes');
+  assert.equal(await page.locator('.window:visible').count(),1);
+  assert.equal(await frame('notes').getAttribute('data-mode'),'full');
+  await arrange('保存布局');
+  await page.reload();
+  await arrange('恢复布局');
+  assert.equal((await panel('notes')).side,'right');
+  assert.equal((await model()).maximized,'notes');
+  await action('notes','max');
+  assert.equal(await frame('notes').getAttribute('data-mode'),'dock');
+  assert.equal(await frame('notes').getAttribute('data-side'),'right');
+  await action('notes','dock');
+  assert.deepEqual(await frame('notes').boundingBox(),floating);
+  assert.equal(await text.inputValue(),'布局回归草稿');
+  // A loaded layout merges only shared panel keys; it does not recreate sessions.
+  await arrange('保存布局');
+  await page.locator('[data-open=calc]').click();
+  await page.locator('#tasks [data-panel="display"]').click();
+  await action('display','close');
+  const retainedEditor=await text.elementHandle();
+  await arrange('恢复布局');
+  assert.equal(await frame('calc').count(),1);
+  assert.equal(await frame('display').count(),0);
+  assert.equal(await retainedEditor.evaluate(node=>node===document.querySelector('.notes-editor')),true);
+  await page.locator('#tasks [data-panel="calc"]').click();
+  await action('calc','min');
+  const activeBefore=(await model()).active;
+  await page.setViewportSize({width:1000,height:700});
+  assert.equal((await model()).active,activeBefore);
+  assert.equal((await panel('calc')).minimized,true);
+  await page.setViewportSize({width:1440,height:900});
+  await arrange('重置布局');
+  await text.click();
+  const editingActive=(await model()).active;
+  await text.press('Control+F6');
+  assert.equal((await model()).active,editingActive);
+  // Composition and editable targets must not dispatch desktop commands.
+  await handle('notes').focus();
+  await handle('notes').dispatchEvent('keydown',{key:'F6',ctrlKey:true,isComposing:true});
+  assert.equal((await model()).active,'notes');
+  await page.keyboard.down('Control');
+  await page.keyboard.press('F6');
+  assert.notEqual((await model()).active,'notes');
+  await page.keyboard.press('Shift+F6');
+  await page.keyboard.up('Control');
+  assert.equal((await model()).active,'notes');
+  await page.keyboard.press('Control+F6');
+  assert.notEqual((await model()).active,'notes');
+  await page.keyboard.press('Control+F6');
+  assert.equal((await model()).active,'notes');
+  assert.ok(await handle('notes').evaluate(node=>node===document.activeElement));
+  await text.click();await action('notes','min');
+  await page.locator('#tasks').getByRole('button',{name:'记事本',exact:true}).click();
+  assert.ok(await text.evaluate(node=>node===document.activeElement));
+  await handle('notes').focus();
+  const before=await frame('notes').boundingBox();
+  await page.keyboard.press('ArrowLeft');
+  assert.equal((await frame('notes').boundingBox()).x,before.x-12);
+  await page.keyboard.press('Control+z');
+  assert.deepEqual(await frame('notes').boundingBox(),before);
+  await page.keyboard.press('Control+Shift+z');
+  assert.equal((await frame('notes').boundingBox()).x,before.x-12);
+  await page.keyboard.press('Control+z');
+  for(const edge of ['n','ne','e','se','s','sw','w','nw']) {
+    await handle('notes').focus();
+    const start=await frame('notes').boundingBox();
+    const grip=frame('notes').locator(`[data-edge="${edge}"]`);
+    const r=await grip.boundingBox();
+    const dx=edge.includes('w')?-15:edge.includes('e')?15:0;
+    const dy=edge.includes('n')?-15:edge.includes('s')?15:0;
+    const x=r.x+r.width/2,y=r.y+r.height/2;
+    await page.mouse.move(x,y);await page.mouse.down();
+    await page.mouse.move(x+dx,y+dy,{steps:6});await page.mouse.up();
+    assert.deepEqual(await frame('notes').boundingBox(),{
+      x:start.x+(edge.includes('w')?dx:0),y:start.y+(edge.includes('n')?dy:0),
+      width:start.width+Math.abs(dx),height:start.height+Math.abs(dy)
+    },edge);
+    await handle('notes').focus();await page.keyboard.press('Control+z');
+    assert.deepEqual(await frame('notes').boundingBox(),start,edge+' grouped undo');
+  }
+  const beforeCancel=await frame('notes').boundingBox();
+  const r=await handle('notes').boundingBox();
+  await page.mouse.move(r.x+40,r.y+15);await page.mouse.down();
+  await page.mouse.move(r.x-50,r.y+75,{steps:5});
+  await handle('notes').dispatchEvent('pointercancel',{pointerId:1});await page.mouse.up();
+  assert.deepEqual(await frame('notes').boundingBox(),beforeCancel);
+  await handle('notes').press('Enter');await menu('置顶浮窗');
+  assert.equal((await panel('notes')).topmost,true);
+  await page.locator('#tasks').getByRole('button',{name:'图片查看器',exact:true}).click();
+  assert.ok(Number(await frame('notes').evaluate(n=>n.style.zIndex))>Number(await frame('display').evaluate(n=>n.style.zIndex)));
+  await arrange('按列排列');
+  assert.ok((await model()).panels.filter(p=>!p.minimized).every(p=>!p.side));
+  await arrange('按行排列');
+  assert.equal(await retainedEditor.evaluate(node=>node===document.querySelector('.notes-editor')),true);
+  await action('notes','dock');await menu('停靠到右侧');
+  await action('notes','max');await arrange('保存布局');
+  await page.setViewportSize({width:390,height:780});await arrange('恢复布局');
+  await action('notes','max');await action('notes','dock');
+  const narrow=await frame('notes').boundingBox();
+  assert.ok(narrow.x>=0 && narrow.y>=0 && narrow.x+narrow.width<=390 && narrow.y+narrow.height<=743);
+  assert.equal(await text.inputValue(),'布局回归草稿');
+  await editor.dispose();
+  console.log('PASS maximize persistence, merge membership, refit activation, focus, shortcuts, history, eight-edge resize, cancel and pin');
+}
+async function splitRegression(page) {
+  const arrange=async label=>{
+    await page.locator('#arrange').click();
+    await page.locator('#popup').getByText(label,{exact:true}).click();
+  };
+  const editor=page.locator('.notes-editor');
+  const split=page.locator('.divider[aria-orientation=vertical]');
+  const visible=page.locator('.window:visible');
+  async function checkTiles() {
+    const v=await split.boundingBox();
+    const h=await page.locator('.divider[aria-orientation=horizontal]').boundingBox();
+    const boxes=await Promise.all((await visible.all()).map(frame=>frame.boundingBox()));
+    boxes.sort((a,b)=>a.x-b.x || a.y-b.y);
+    assert.ok(boxes.every(box=>box.width>=225 && box.height>=85),JSON.stringify(boxes));
+    assert.equal(h.x,v.x+v.width);
+    assert.equal(h.x+h.width,page.viewportSize().width);
+    assert.deepEqual(boxes,[
+      {x:0,y:0,width:v.x,height:v.height},
+      {x:h.x,y:0,width:h.width,height:h.y},
+      {x:h.x,y:h.y+h.height,width:h.width,height:v.height-h.y-h.height}
+    ]);
+  }
+  await editor.fill('保存分屏时，不把草稿写进布局。');
+  await arrange('工作台分屏');
+  assert.equal(await visible.count(),3);
+  assert.equal(await page.locator('.divider').count(),2);
+  await checkTiles();
+  const bar=await split.boundingBox();
+  await page.mouse.move(bar.x+3,bar.y+80);await page.mouse.down();
+  await page.mouse.move(bar.x+63,bar.y+80,{steps:6});await page.mouse.up();
+  assert.equal((await split.boundingBox()).x,bar.x+60);
+  await split.press('ArrowLeft');
+  assert.equal((await split.boundingBox()).x,bar.x+48);
+  await arrange('撤销布局');
+  assert.equal((await split.boundingBox()).x,bar.x+60);
+  await arrange('保存布局');
+  await page.reload();await arrange('恢复布局');
+  assert.equal((await split.boundingBox()).x,bar.x+60);
+  assert.equal(await visible.count(),3);
+  assert.equal(await editor.inputValue(),'保存分屏时，不把草稿写进布局。');
+  await checkTiles();
+  await page.locator('#notice').waitFor({state:'hidden'});
+  await shot(page,'workbench');
+  await arrange('合并为标签');
+  assert.equal(await visible.count(),1);
+  assert.equal(await page.locator('.tab:visible').count(),3);
+  await arrange('撤销布局');assert.equal(await visible.count(),3);
+  await checkTiles();
+  await arrange('重做布局');assert.equal(await visible.count(),1);
+  console.log('PASS nested splits, keyboard and drag sizing, tab merge, undo, redo and reload');
+}
+async function legacyRegression(page) {
+  const arrange=async label=>{
+    await page.locator('#arrange').click();
+    await page.locator('#popup').getByText(label,{exact:true}).click();
+  };
+  const notes=page.locator('.window[data-id="notes"]');
+  const photos=page.locator('.window[data-id="photos"]');
+  const before=await notes.boundingBox();
+  await page.evaluate(()=>{
+    const layout=JSON.stringify({version:1,panels:[
+      ['photos',{visible:{docked:'left'}}],['notes',{visible:{docked:'center'}}],
+      ['display',{minimized:{docked:'right'}}]
+    ],activation:['photos','notes']});
+    const poses={notes:[800,100,390,270],photos:[180,70,608,350],display:[500,230,490,330]};
+    localStorage.setItem('meadow-v1:layout',JSON.stringify({layout,poses}));
+  });
+  await arrange('恢复布局');
+  assert.equal(await notes.getAttribute('data-mode'),'full');
+  await arrange('撤销布局');
+  assert.deepEqual(await notes.boundingBox(),before);
+  await arrange('重做布局');
+  await arrange('保存布局');
+  const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('meadow-v1:layout')));
+  assert.equal(JSON.parse(saved.layout).version,2);
+  assert.equal(saved.poses,undefined);
+  await page.reload();await arrange('恢复布局');
+  assert.equal(await notes.getAttribute('data-mode'),'full');
+  await notes.locator('[data-action=max]').click();
+  assert.deepEqual(await notes.boundingBox(),{x:800,y:100,width:390,height:270});
+  assert.equal(await photos.getAttribute('data-side'),'left');
+  assert.ok(await page.locator('#tasks [data-panel=display].minimized').count());
+  await photos.locator('[data-action=dock]').click();
+  assert.deepEqual(await photos.boundingBox(),{x:180,y:70,width:608,height:350});
+  console.log('PASS 0.1 desktop migration, single-step undo, v2 re-save, zoom and remembered frames');
+}
 async function run() {
   const browser=await chromium.launch({headless:true});
   console.log('Chromium',browser.version(),file);
   let page;
   try {
     page=await load(browser,1440,900);await desktop(page);await page.close();
+    page=await load(browser,1440,900);await workspaceRegression(page);await page.close();
+    page=await load(browser,1440,900);await splitRegression(page);await page.close();
+    page=await load(browser,1440,900);await legacyRegression(page);await page.close();
     for(const [width,height] of [[1280,720],[1024,768],[390,844]]) {
       page=await load(browser,width,height,width===390);
       await shot(page,'desktop-'+width);

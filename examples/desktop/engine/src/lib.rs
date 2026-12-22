@@ -1,4 +1,7 @@
-//! A renderer-independent WebAssembly bridge for the desktop example.
+//! Renderer-independent WebAssembly bindings shared by the ESM adapter and offline desktop.
+
+mod commands;
+mod projection;
 
 use nsh_workspace::{
     DockSide, Layout, LayoutError, PanelId, Placement, Rect, Workspace, dock, float,
@@ -63,12 +66,8 @@ impl Desk {
     /// Docks and activates a panel at left, right, bottom or center.
     /// Other side strings are ignored.
     pub fn dock(&mut self, id: &str, side: &str) {
-        let side = match side {
-            "left" => DockSide::Left,
-            "right" => DockSide::Right,
-            "bottom" => DockSide::Bottom,
-            "center" => DockSide::Center,
-            _ => return,
+        let Some(side) = commands::dock_side(side) else {
+            return;
         };
         self.change(id, |workspace, id| workspace.dock(id, side));
     }
@@ -154,13 +153,21 @@ impl Desk {
     /// Returns a JSON string with global panel order, paint order and dock selection.
     pub fn snapshot(&self) -> String {
         let layout = self.workspace.layout();
-        let panels: Vec<_> = layout.iter().map(|(id, state)| {
-            let (side, rect) = match state.placement() {
-                Placement::Docked(side) => (Some(side), None),
-                Placement::Floating(rect) => (None, Some((rect.x(), rect.y(), rect.width(), rect.height()))),
-            };
-            json!({"id": id.as_str(), "minimized": state.is_minimized(), "side": side, "rect": rect})
-        }).collect();
+        let panels: Vec<_> = layout
+            .iter()
+            .map(|(id, state)| {
+                let (side, rect) = match state.placement() {
+                    Placement::Docked(side) => (Some(side), None),
+                    Placement::Floating(rect) => (
+                        None,
+                        Some((rect.x(), rect.y(), rect.width(), rect.height())),
+                    ),
+                };
+                json!({"id": id, "minimized": state.is_minimized(), "side": side, "rect": rect,
+                "lastRect": layout.last_floating(id).map(projection::bounds),
+                "maximized": layout.is_maximized(id), "topmost": layout.is_always_on_top(id)})
+            })
+            .collect();
         let windows: Vec<_> = self
             .workspace
             .windows()
@@ -169,6 +176,10 @@ impl Desk {
         let selected = |side| dock::selected(layout, side).map(PanelId::as_str);
         json!({
             "active": layout.active().map(PanelId::as_str),
+            "maximized": layout.maximized(),
+            "focus": self.workspace.focus_target().and_then(|target| target.child),
+            "canUndo": self.workspace.can_undo(), "canRedo": self.workspace.can_redo(),
+            "regions": projection::regions(layout),
             "panels": panels,
             "windows": windows,
             "selected": {
@@ -202,10 +213,7 @@ impl Desk {
         &mut self,
         id: &str,
         action: impl FnOnce(&mut Workspace<String>, &PanelId) -> Result<(), LayoutError>,
-    ) {
-        let Ok(id) = PanelId::new(id) else { return };
-        // Workspace operations reject unknown/minimized IDs without mutation.
-        // The bridge deliberately exposes these rejected actions as no-ops.
-        let _ = action(&mut self.workspace, &id);
+    ) -> bool {
+        PanelId::new(id).is_ok_and(|id| action(&mut self.workspace, &id).is_ok())
     }
 }

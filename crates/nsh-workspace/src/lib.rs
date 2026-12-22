@@ -1,29 +1,27 @@
 #![doc = include_str!("../README.md")]
 
+mod focus;
+mod history;
+mod policy;
+mod restore;
 #[cfg(feature = "nsh")]
 mod surface;
-#[cfg(feature = "nsh")]
-pub use surface::{dock_area, floating_panels};
+mod windows;
 
+pub use focus::{Direction, FocusTarget};
 pub use nsh_dock as dock;
 pub use nsh_float as float;
 pub use nsh_layout::{
-    DockSide, InvalidPanelId, InvalidSize, Layout, LayoutError, PanelId, PanelState, Placement,
-    Rect,
+    Axis, DockNode, DockSide, InvalidPanelId, InvalidSize, Layout, LayoutError, PanelId,
+    PanelState, Placement, Rect, RegionOptions,
 };
-pub use nsh_panel::Panels;
+pub use nsh_panel::{ClosePolicy, PanelAction, PanelPolicy, Panels};
+pub use policy::{CloseError, CloseIntent};
+pub use restore::{RestoreError, RestoreMode, RestoreReport};
+#[cfg(feature = "nsh")]
+pub use surface::{dock_area, floating_panels, maximized_panel};
 
-/// An incompatible snapshot. No live sessions or layout entries have changed.
-#[derive(Debug, Clone, Eq, PartialEq, thiserror::Error)]
-#[non_exhaustive]
-pub enum RestoreError {
-    /// A saved ID has no live session.
-    #[error("no session registered for saved panel `{0}`")]
-    Unknown(PanelId),
-    /// A live session would have no placement in this snapshot.
-    #[error("layout omits open panel `{0}`")]
-    Missing(PanelId),
-}
+use std::collections::BTreeMap;
 
 /// Live panel sessions and their single shared layout.
 ///
@@ -34,6 +32,10 @@ pub enum RestoreError {
 pub struct Workspace<T> {
     sessions: Panels<T>,
     layout: Layout,
+    policies: BTreeMap<PanelId, PanelPolicy>,
+    history: history::History,
+    presets: BTreeMap<String, Layout>,
+    focus: focus::Focus,
 }
 
 impl<T> Default for Workspace<T> {
@@ -41,17 +43,21 @@ impl<T> Default for Workspace<T> {
         Self {
             sessions: Panels::new(),
             layout: Layout::new(),
+            policies: BTreeMap::new(),
+            history: history::History::default(),
+            presets: BTreeMap::new(),
+            focus: focus::Focus::default(),
         }
     }
 }
 
 impl<T> Workspace<T> {
-    /// An empty workspace.
+    /// An empty workspace with room for 32 layout edits.
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Registers a new session at `placement` and activates the panel.
+    /// Registers a session, activates the panel and starts a fresh history epoch.
     ///
     /// # Errors
     /// Returns the unused session on duplicate ID. The existing panel is untouched.
@@ -61,13 +67,14 @@ impl<T> Workspace<T> {
         self.layout
             .insert(id, placement)
             .expect("new session has no previous placement");
+        self.reset_edits();
         Ok(())
     }
 
-    /// Closes the session and returns it to the caller. A view unmount is not a close.
+    /// Requests an immediate close. Returns `None` if missing, denied or awaiting
+    /// confirmation. Use [`Self::try_close`] for a typed outcome.
     pub fn close(&mut self, id: &PanelId) -> Option<T> {
-        self.layout.remove(id)?;
-        self.sessions.close(id)
+        self.try_close(id, CloseIntent::Request).ok()
     }
 
     /// Read-only access to all sessions, including minimized ones.
@@ -90,63 +97,57 @@ impl<T> Workspace<T> {
         &self.layout
     }
 
-    /// Replaces only the arrangement. The application decides which sessions to reopen.
-    ///
-    /// # Errors
-    /// Rejects the whole snapshot if its keys differ from the live session keys.
-    pub fn restore_layout(&mut self, next: Layout) -> Result<(), RestoreError> {
-        for (key, _) in next.iter() {
-            if self.session(key).is_none() {
-                return Err(RestoreError::Unknown(key.clone()));
-            }
-        }
-        for key in self.sessions.ids() {
-            if next.state(key).is_none() {
-                return Err(RestoreError::Missing(key.clone()));
-            }
-        }
-        self.layout = next;
+    /// Docks, restores and selects a panel. Unknown or restricted moves fail atomically.
+    pub fn dock(&mut self, id: &PanelId, side: DockSide) -> Result<(), LayoutError> {
+        self.edit(|layout| dock::dock(layout, id, side))
+    }
+
+    /// Moves `id` to a new leaf after `target`, or rejects an invalid or restricted edit.
+    pub fn split(&mut self, id: &PanelId, target: &PanelId, axis: Axis) -> Result<(), LayoutError> {
+        self.edit(|layout| layout.split(id, target, axis))
+    }
+
+    /// Joins the target tab group, or rejects an invalid or restricted edit.
+    pub fn join(&mut self, id: &PanelId, target: &PanelId) -> Result<(), LayoutError> {
+        self.edit(|layout| layout.join(id, target))
+    }
+
+    /// Updates edge drawer behavior and extent, rejecting invalid options.
+    pub fn set_region(
+        &mut self,
+        side: DockSide,
+        options: RegionOptions,
+    ) -> Result<(), LayoutError> {
+        self.edit(|layout| layout.set_region(side, options))
+    }
+
+    /// Updates a split's child extents in logical points (`None` means automatic).
+    /// An empty path addresses the root. Invalid paths or sizes fail atomically.
+    pub fn set_split_sizes(
+        &mut self,
+        side: DockSide,
+        path: &[usize],
+        sizes: Vec<Option<u32>>,
+    ) -> Result<(), LayoutError> {
+        self.edit(|layout| layout.set_split_sizes(side, path, sizes))
+    }
+
+    /// Selects a visible tab or raises a floating panel. Missing or minimized IDs fail.
+    /// Focus-only changes do not consume an undo step.
+    pub fn activate(&mut self, id: &PanelId) -> Result<(), LayoutError> {
+        self.layout.activate(id)?;
+        self.focus.end_cycle();
         Ok(())
     }
 
-    /// Docks, restores and selects the panel in the specified region.
-    ///
-    /// # Errors
-    /// Returns [`LayoutError::Unknown`] for an unregistered ID.
-    pub fn dock(&mut self, id: &PanelId, side: DockSide) -> Result<(), LayoutError> {
-        dock::dock(&mut self.layout, id, side)
-    }
-
-    /// Floats a panel or updates its bounds, restoring and raising it as necessary.
-    ///
-    /// # Errors
-    /// Returns [`LayoutError::Unknown`] for an unregistered ID.
-    pub fn float(&mut self, id: &PanelId, bounds: Rect) -> Result<(), LayoutError> {
-        float::float(&mut self.layout, id, bounds)
-    }
-
-    /// Selects a tab or raises a floating panel.
-    ///
-    /// # Errors
-    /// Fails for missing or minimized panels. Restore a minimized panel first.
-    pub fn activate(&mut self, id: &PanelId) -> Result<(), LayoutError> {
-        self.layout.activate(id)
-    }
-
-    /// Hides the panel without releasing its session or previous placement.
-    ///
-    /// # Errors
-    /// Returns [`LayoutError::Unknown`] for an unregistered ID.
+    /// Hides a panel without releasing its session, unless absent or restricted.
     pub fn minimize(&mut self, id: &PanelId) -> Result<(), LayoutError> {
-        self.layout.minimize(id)
+        self.edit(|layout| layout.minimize(id))
     }
 
-    /// Shows a minimized panel at its previous placement and activates it.
-    ///
-    /// # Errors
-    /// Returns [`LayoutError::Unknown`] for an unregistered ID.
+    /// Shows a minimized panel at its previous placement. Fails for missing keys.
     pub fn restore(&mut self, id: &PanelId) -> Result<(), LayoutError> {
-        self.layout.restore(id)
+        self.edit(|layout| layout.restore(id))
     }
 
     /// All minimized sessions in tab order, suitable for a taskbar or switcher.
@@ -156,25 +157,46 @@ impl<T> Workspace<T> {
             .filter_map(|(id, state)| state.is_minimized().then_some(id))
     }
 
-    /// Visible windows in paint order, frontmost last.
+    /// Visible windows in paint order, frontmost last, before any zoom overlay.
     pub fn windows(&self) -> impl DoubleEndedIterator<Item = (&PanelId, Rect)> {
         float::windows(&self.layout)
     }
 
-    /// Visible tabs in a region, in stable tab order.
+    /// Visible tabs across a region, in stable tab order.
     pub fn tabs(&self, side: DockSide) -> impl DoubleEndedIterator<Item = &PanelId> {
         dock::tabs(&self.layout, side)
     }
 
-    /// Reorders a visible tab without changing which tab is active.
+    /// Reorders a visible tab within its group, without changing focus.
     ///
     /// # Errors
-    /// Both IDs must be visible tabs in the same region.
+    /// Both IDs must be visible tabs in the same group and the move must be allowed.
     pub fn reorder(
         &mut self,
         id: &PanelId,
         before: Option<&PanelId>,
     ) -> Result<(), dock::ReorderError> {
-        dock::reorder(&mut self.layout, id, before)
+        self.edit(|layout| dock::reorder(layout, id, before))
+    }
+
+    // Only private, membership-preserving commands may use this entry point.
+    fn edit<E: From<LayoutError>>(
+        &mut self,
+        change: impl FnOnce(&mut Layout) -> Result<(), E>,
+    ) -> Result<(), E> {
+        let mut next = self.layout.clone();
+        change(&mut next)?;
+        self.accept(next)?;
+        Ok(())
+    }
+
+    fn accept(&mut self, next: Layout) -> Result<(), LayoutError> {
+        if self.layout != next {
+            self.check_permissions(&next)?;
+            self.focus.end_cycle();
+            self.history
+                .record(std::mem::replace(&mut self.layout, next));
+        }
+        Ok(())
     }
 }

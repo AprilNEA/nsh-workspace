@@ -126,3 +126,24 @@ fn raising_and_moving_one_of_two_windows_keeps_both_views_mounted() -> Result<()
     assert_eq!(app.screen().id("id:floating-files")?, files);
     Ok(())
 }
+
+#[test]
+fn zooming_a_split_reuses_one_session_and_restores_both_leaves() -> Result<(), String> {
+    let mut app = start(1100.0);
+    app.wait_for("id:in-dock >> id:draft")?;
+    app.type_text("id:draft", "split")?;
+    app.press("Split")?;
+    app.wait_for("Float files")?;
+    app.wait_for("id:in-dock >> id:draft")?;
+    app.press("Zoom")?;
+    app.wait_for("id:in-zoom >> id:draft")?;
+    assert_eq!(app.screen().count("id:draft")?, 1);
+    assert_eq!(app.screen().count("Float files")?, 0);
+    app.type_text("id:draft", "-zoom")?;
+    app.press("Unzoom")?;
+    app.wait_for("Float files")?;
+    app.wait_for("id:in-dock >> id:draft")?;
+    assert_eq!(app.screen().count("id:draft")?, 1);
+    assert_eq!(app.screen().input_text("id:draft")?, Some("split-zoom"));
+    Ok(())
+}

@@ -1,0 +1,7 @@
+{
+  "name": "nsh-workspace-web",
+  "private": true,
+  "type": "module",
+  "license": "MIT OR Apache-2.0",
+  "exports": { ".": { "types": "./index.d.ts", "import": "./index.js" } }
+}

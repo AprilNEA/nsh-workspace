@@ -13,6 +13,8 @@ fn empty_snapshot_has_exact_shape() {
         snapshot(&Desk::new()),
         json!({
             "active": null, "panels": [], "windows": [],
+            "maximized": null, "focus": null, "regions": [],
+            "canUndo": false, "canRedo": false,
             "selected": {"left": null, "right": null, "bottom": null, "center": null}
         })
     );
@@ -187,7 +189,7 @@ fn save_load_preserves_sessions_and_rejects_invalid_layout_atomically() {
     for mutation in 0..7 {
         let mut value = original.clone();
         match mutation {
-            0 => value["version"] = json!(2),
+            0 => value["version"] = json!(999),
             1 => {
                 value["panels"].as_array_mut().unwrap().pop();
             }

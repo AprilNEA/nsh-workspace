@@ -1,0 +1,66 @@
+// Exercise the generated package, including actual WASM glue, without a DOM or network.
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { createWorkspace } from '../target/web/index.js';
+
+const wasm = await readFile(new URL('../target/web/engine_bg.wasm', import.meta.url));
+const desk = await createWorkspace(wasm);
+const second = await createWorkspace();
+let events = 0;
+const unsubscribe = desk.subscribe(state => { events++; assert.ok(Array.isArray(state.regions)); });
+desk.update(w => {
+  for (const name of ['editor', 'output', 'files', 'metrics']) w.open(name, 1, 2, 400, 300);
+  w.dock('editor', 'center');
+  assert.equal(w.split('output', 'editor', 'vertical'), true);
+  assert.equal(w.split('files', 'editor', 'horizontal'), true);
+  assert.equal(w.join('metrics', 'output'), true);
+  w.edit('editor', 'unsaved content');
+  w.remember_focus('editor', 'private-field');
+});
+assert.equal(events, 1);
+assert.equal(second.read().panels.length, 0);
+assert.equal(desk.read().regions[0].root.children[0].axis, 'horizontal');
+assert.equal(desk.read().regions[0].root.children[1].selected, 'metrics');
+assert.ok(!desk.save().includes('private-field'));
+assert.ok(!desk.save().includes('unsaved content'));
+const initial = desk.save();
+desk.update(w => {
+  w.dock('editor', 'right');
+  assert.ok(w.maximize('editor'));
+  assert.ok(w.begin_edit());
+  w.place('editor', 10, 10, 10, 10);
+  assert.ok(w.cancel_edit());
+});
+const zoomed = desk.save();
+assert.equal(desk.read().maximized, 'editor');
+second.update(w => {
+  for (const name of ['editor', 'output', 'files', 'metrics']) w.open(name, 0, 0, 1, 1);
+  assert.ok(w.load(zoomed));
+  assert.ok(w.unmaximize('editor'));
+});
+assert.equal(second.read().panels.find(p => p.id === 'editor').side, 'right');
+assert.equal(second.read().focus, null);
+assert.equal(desk.read().focus, 'private-field');
+assert.ok(desk.setPolicy('editor', { close: 'confirm', deny: ['move'] }));
+desk.update(w => { w.close('editor'); w.place('editor', 0, 0, 50, 50); });
+assert.equal(desk.read().maximized, 'editor');
+assert.equal(desk.reconcile(initial), null);
+assert.equal(desk.save(), zoomed);
+assert.ok(desk.setPolicy('editor', {}));
+desk.update(w => { w.close('files'); w.open('new', 10, 5, 240, 50); });
+assert.deepEqual(desk.reconcile(initial), { added: ['new'], ignored: ['files'] });
+assert.equal(desk.update(w => w.text('editor')), 'unsaved content');
+assert.equal(desk.preview(0, 200, 600, 400, 8).target, 'left');
+assert.equal(desk.preview(300, 200, 600, 400, 8), null);
+const before = desk.save();
+assert.equal(desk.reconcile('{'), null);
+assert.equal(desk.save(), before);
+unsubscribe();
+const last = events;
+desk.update(w => w.minimize_all());
+assert.equal(events, last);
+desk.dispose();
+desk.dispose();
+assert.throws(() => desk.read(), /disposed/);
+second.dispose();
+console.log('Web ESM + WASM: state, nested splits, sessions, restore, policy and disposal passed');

@@ -63,6 +63,22 @@ pub(super) fn fixture() -> impl IntoElement {
         }))
         .child(action("Dock", move || {
             desk.update(|w| w.dock(&id(), DockSide::Center).unwrap());
+        }))
+        .child(action("Split", move || {
+            desk.update(|w| {
+                w.split(
+                    &id(),
+                    &PanelId::new("files").unwrap(),
+                    nsh_workspace::Axis::Horizontal,
+                )
+                .unwrap()
+            });
+        }))
+        .child(action("Zoom", move || {
+            desk.update(|w| w.maximize(&id()).unwrap());
+        }))
+        .child(action("Unzoom", move || {
+            desk.update(|w| w.unmaximize(&id()).unwrap());
         }));
     let area = dock_area(desk.read_only())
         .flex_1()
@@ -141,7 +157,15 @@ pub(super) fn fixture() -> impl IntoElement {
     view()
         .flex_1()
         .child(controls)
-        .child(surface.child(area).child(floats))
+        .child(
+            surface
+                .child(area)
+                .child(floats)
+                .child(nsh_workspace::maximized_panel(
+                    desk.read_only(),
+                    move |_| editor(desk, "in-zoom"),
+                )),
+        )
         .child(text(move || {
             desk.with(|w| match w.minimized().next() {
                 Some(key) => format!("Minimized {key}"),

@@ -8,7 +8,11 @@ pub struct InvalidSize;
 
 /// Logical points relative to a single application surface, not screen pixels.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
 pub struct Rect {
     x: i32,
     y: i32,
@@ -78,7 +82,7 @@ pub enum DockSide {
 #[cfg_attr(
     feature = "serde",
     derive(serde::Serialize, serde::Deserialize),
-    serde(rename_all = "snake_case")
+    serde(rename_all = "snake_case", deny_unknown_fields)
 )]
 pub enum Placement {
     /// A tab in a region.
@@ -92,7 +96,7 @@ pub enum Placement {
 #[cfg_attr(
     feature = "serde",
     derive(serde::Serialize, serde::Deserialize),
-    serde(rename_all = "snake_case")
+    serde(rename_all = "snake_case", deny_unknown_fields)
 )]
 pub enum PanelState {
     /// Attached to a host (not necessarily the selected tab).

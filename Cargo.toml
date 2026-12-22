@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.1.0"
+version = "1.0.0"
 edition = "2024"
 rust-version = "1.97"
 license = "MIT OR Apache-2.0"
@@ -12,10 +12,10 @@ categories = ["gui", "data-structures"]
 keywords = ["nsh", "native-shell", "workspace", "docking"]
 
 [workspace.dependencies]
-nsh-panel = { version = "0.1.0", path = "crates/nsh-panel" }
-nsh-layout = { version = "0.1.0", path = "crates/nsh-layout" }
-nsh-dock = { version = "0.1.0", path = "crates/nsh-dock", default-features = false }
-nsh-float = { version = "0.1.0", path = "crates/nsh-float", default-features = false }
+nsh-panel = { version = "1.0.0", path = "crates/nsh-panel" }
+nsh-layout = { version = "1.0.0", path = "crates/nsh-layout" }
+nsh-dock = { version = "1.0.0", path = "crates/nsh-dock", default-features = false }
+nsh-float = { version = "1.0.0", path = "crates/nsh-float", default-features = false }
 nsh-core = "0.10.1"
 nsh-base = { version = "0.10.1", default-features = false }
 nsh-engine = { version = "0.10.1", default-features = false }

@@ -21,14 +21,14 @@ assert_eq!(desk.close(&notes).as_deref(), Some("Draft"));
 
 ## Native Shell
 
-The default `nsh` feature provides `dock_area` and `floating_panels`. Place them in the same parent, in that order. Bind the returned dock area to your panel renderer and handle layout changes explicitly. Use a `Signal<Workspace<T>>` with small, long-lived handles for `T`. A panel changing hosts is remounted. Keep draft data, selection and tasks in the session, not inside a disposable view. OS focus, IME composition and native view identity are not transferred automatically.
+The default `nsh` feature binds NSH's own `DockArea`, floating frames and an optional zoom host. Place them in the same positioned parent, in that order. Keep drafts, selections and tasks in the session, not in disposable views. A change of host remounts the view. The logical `focus_target()` hint lets the application restore focus after mounting; OS focus, IME composition and native view identity are not transferred automatically.
 
 ```rust,no_run
 # #[cfg(feature = "nsh")]
 # mod example {
 use nsh_base::dock::{DockAreaLayout, DockPanel};
 use nsh_core::prelude::*;
-use nsh_workspace::{Workspace, dock_area, floating_panels};
+use nsh_workspace::{Workspace, dock_area, floating_panels, maximized_panel};
 
 fn surface(desk: Signal<Workspace<Signal<String>>>) -> impl IntoElement {
     let content = move |key: &str| {
@@ -47,13 +47,18 @@ fn surface(desk: Signal<Workspace<Signal<String>>>) -> impl IntoElement {
             });
         });
     let windows = floating_panels(desk.read_only(), move |key| content(key.as_str()));
-    view().flex_1().child(dock).child(windows)
+    let zoom = maximized_panel(desk.read_only(), move |key| content(key.as_str()));
+    view().flex_1().child(dock).child(windows).child(zoom)
 }
 # }
 ```
 
-The portable model represents one tab group per region. For arbitrary splits, retain NSH's native tree separately rather than flattening it into this model. Floating windows stay within one app surface and do not require native window APIs or browser popups.
+## Editing and recovery
 
-## Persistence
+`split` creates a sibling group, `join` moves a panel into another group, and `set_split_sizes` edits a divider. `activate` selects a tab or raises a frame within its paint layer. `maximize` covers the surface without moving the panel; `unmaximize` reveals its original slot. `restore` only reverses minimization. Use `refit` on viewport changes and `detach` to recover remembered floating bounds.
 
-Enable `serde` to serialize `workspace.layout()` and decode a `Layout`. Register the live sessions, then call `restore_layout`. An incompatible set of IDs rejects the entire change. Choose your own storage and separately decide what application content to retain. Disable default features for a renderer-free dependency tree.
+Call `begin_edit` on gesture grant, `commit_edit` on release and `cancel_edit` on cancellation. The default 32-step history is layout-only. Session membership or policy changes invalidate history and any pending batch. Ordinary activation and viewport fitting do not consume steps. Map keyboard commands to `cycle`, `end_cycle` and `cycle_tab`; leave shortcuts to the application to respect text inputs and IME.
+
+Set a `PanelPolicy` to deny actions, pin a tab to its slot (`deny(PanelAction::Move)`) or require close confirmation. A host prompt should use `try_close` and only pass `CloseIntent::Confirmed` for the current session. Neither a native layout callback nor a saved layout can change the rules.
+
+Enable `serde` to serialize only `workspace.layout()`. Version 1 snapshots migrate on read. Register live sessions before calling `restore_layout` (exact keys), or `restore_with` using `RestoreMode::Merge` (keep additions) or `RestoreMode::BestEffort` (also ignore obsolete IDs). The report lists both differences. All modes reject invalid input and unauthorized changes. Named presets use the same checks and share live sessions. Disable default features for a renderer-free dependency tree.

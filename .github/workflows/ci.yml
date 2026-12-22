@@ -36,6 +36,7 @@ jobs:
           cargo test --locked --workspace --no-default-features
           cargo test --locked --workspace --all-features
           cargo run --locked -p nsh-workspace --example round_trip
+          cargo run --locked -p nsh-workspace --no-default-features --example workbench
       - name: Clippy
         run: |
           cargo clippy --locked --workspace --all-targets --no-default-features -- -D warnings
@@ -75,8 +76,20 @@ jobs:
           cargo clippy --locked --all-targets -- -D warnings
           cargo test --locked
           cargo build --locked --release --target wasm32-unknown-unknown
+      - name: Exercise the generated ESM package
+        run: |
+          cargo install wasm-bindgen-cli --version 0.2.127 --locked
+          python3 examples/desktop/build.py
+          node web/smoke.mjs
+          npx --yes --package typescript@5.9.3 tsc --strict --noEmit --module nodenext --target es2022 --lib esnext,dom web/consumer.ts
       - name: Check browser scripts in bundle order
         working-directory: examples/desktop
         run: |
-          cat controls.js accessories.js pictures.js desktop.js | node --check
+          cat controls.js accessories.js pictures.js splits.js desktop.js | node --check
           node --check test.cjs
+      - name: Exercise the offline desktop in Chromium
+        run: |
+          npm install --prefix "$RUNNER_TEMP/desktop" --no-save --no-package-lock --ignore-scripts playwright@1.62.1
+          export NODE_PATH="$RUNNER_TEMP/desktop/node_modules"
+          "$NODE_PATH/.bin/playwright" install --with-deps --only-shell chromium
+          node examples/desktop/test.cjs

@@ -1356,7 +1356,7 @@ dependencies = [
 
 [[package]]
 name = "nsh-dock"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "nsh-base",
  "nsh-core",
@@ -1386,15 +1386,17 @@ dependencies = [
 
 [[package]]
 name = "nsh-float"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "nsh-core",
+ "nsh-engine",
  "nsh-layout",
+ "nsh-testing",
 ]
 
 [[package]]
 name = "nsh-layout"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "nsh-panel",
  "serde",
@@ -1418,7 +1420,7 @@ dependencies = [
 
 [[package]]
 name = "nsh-panel"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1441,7 +1443,7 @@ dependencies = [
 
 [[package]]
 name = "nsh-workspace"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "nsh-base",
  "nsh-core",

@@ -19,6 +19,10 @@ nsh = ["dep:nsh-core"]
 nsh-layout.workspace = true
 nsh-core = { workspace = true, optional = true }
 
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+nsh-engine.workspace = true
+nsh-testing.workspace = true
+
 [package.metadata.docs.rs]
 all-features = true
 

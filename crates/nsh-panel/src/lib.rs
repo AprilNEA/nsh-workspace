@@ -1,5 +1,8 @@
 #![doc = include_str!("../README.md")]
 
+mod policy;
+pub use policy::{ClosePolicy, PanelAction, PanelPolicy};
+
 use std::{
     borrow::Borrow,
     collections::{BTreeMap, btree_map::Entry},
